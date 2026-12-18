@@ -1,0 +1,42 @@
+name: LinkedIn token expiry reminder
+
+on:
+  schedule:
+    # 04:00 UTC = 09:30 IST, daily from Jan 10-20 (renewal deadline ~Jan 20, 2027)
+    - cron: "0 4 10-20 1 *"
+  workflow_dispatch: {}
+
+permissions:
+  issues: write
+
+jobs:
+  remind:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create renewal issue (2027 only, once)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ "$(date -u +%Y)" != "2027" ]; then
+            echo "Not 2027 — skipping."
+            exit 0
+          fi
+          # Skip if an open renewal issue already exists
+          COUNT=$(curl -sf -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/issues?state=open" \
+            | grep -c "LinkedIn token renewal" || true)
+          if [ "$COUNT" -gt 0 ]; then
+            echo "Renewal issue already open — nothing to do."
+            exit 0
+          fi
+          curl -sf -X POST \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/issues" \
+            -d '{
+              "title": "🔑 LinkedIn token renewal — expires ~Jan 20, 2027",
+              "body": "## Kya karna hai (5 min)\n1. https://developer.linkedin.com/ → Sign in → Products → Your App\n2. **Get access token** (scope: w_member_social)\n3. Repo **Settings → Secrets and variables → Actions** → `LINKEDIN_ACCESS_TOKEN` → paste new value\n4. **Actions → LinkedIn auto-post → Run workflow** (dry check) — post hona chahiye\n\n## Kyun\nToken ~20 Jan 2027 ko expire hoga — uske baad daily LinkedIn post FAIL hoga. Reminder daily fire hoga jab tak issue close na karo.\n\n## Verify after renewal\n- state.json lastDate aaj hona chahiye\n- workflow run green"
+            }' \
+            && echo "Renewal issue created." \
+            || { echo "Issue creation FAILED — this failure email IS the reminder."; exit 1; }
